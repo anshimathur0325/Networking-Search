@@ -1,0 +1,10 @@
+[
+  {
+    "profile_url": "https://siebelschool.illinois.edu/about/people/all-faculty/angrave",
+    "error": "1 validation error for FacultyInfo\n  Invalid JSON: EOF while parsing a string at line 1 column 41056 [type=json_invalid, input_value='{\"name\": \"Engineering Vi...rjZs9tLXG1Ov6rjZs9tLXG1', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid"
+  },
+  {
+    "profile_url": "https://siebelschool.illinois.edu/about/people/all-faculty/chackoge",
+    "error": "1 validation error for FacultyInfo\n  Invalid JSON: EOF while parsing a string at line 1364 column 67 [type=json_invalid, input_value='{\\n  \"name\": \"George Cha...nd cartels Invited Lect', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid"
+  }
+]
