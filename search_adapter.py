@@ -1,121 +1,84 @@
+import json
 
-import re
-from functools import lru_cache
-
-from data_loader import load_profiles
+from search import rank, get_searcher
 
 
-SEARCH_MODEL = "temporary_keyword_v2"
-
-STOP_WORDS = {
-    "a", "an", "the", "in", "at", "of",
-    "and", "for", "with", "who", "is",
-    "find", "researchers", "professors",
-    "professor", "faculty", "research",
-    "someone", "interested", "looking",
-    "i", "want", "to", "me", "on"
-}
+SEARCH_MODEL = "hybrid"
 
 
-@lru_cache(maxsize=1)
-def get_profiles():
-    return load_profiles()
-
-
-def tokenize(text):
-    # Keep special programming language names intact.
-    pattern = (
-        r"(?<!\w)c\+\+(?!\w)"
-        r"|(?<!\w)c#(?!\w)"
-        r"|(?<!\w)\.net\b"
-        r"|\b\w+\b"
-    )
-
-    return set(re.findall(pattern, text.lower()))
+def get_profile_count():
+    return get_searcher().num_docs
 
 
 def search_faculty(query, top_k=10):
-    query_words = tokenize(query) - STOP_WORDS
+    query = query.strip()
 
-    if not query_words or top_k <= 0:
+    if not query or top_k <= 0:
         return []
 
-    profiles = get_profiles()
+    # Retrieve ranked documents using Member 2's search engine.
+    ranked_results = rank(
+        query,
+        method=SEARCH_MODEL,
+        top_k=top_k
+    )
+
+    if not ranked_results:
+        return []
+
+    searcher = get_searcher()
     results = []
 
-    # Research interests and skills are more useful
-    # than general information such as affiliation.
-    fields = {
-        "name": 5,
-        "research_interests": 4,
-        "skills": 4,
-        "projects": 3,
-        "publications": 2,
-        "experience": 2,
-        "education": 1,
-        "position": 1,
-        "affiliation": 1
-    }
-
-    for profile in profiles:
-        score = 0
-        matched_fields = []
-        matched_terms = set()
-
-        for field, weight in fields.items():
-            text = str(profile.get(field) or "")
-            words = tokenize(text)
-
-            matches = query_words & words
-
-            if matches:
-                score += len(matches) * weight
-
-                matched_fields.append(
-                    field.replace("_", " ")
-                )
-
-                matched_terms.update(matches)
-
-        if score == 0:
-            continue
-
-        # Favor profiles that match more of the query.
-        coverage = len(matched_terms) / len(query_words)
-        score *= coverage
-
-        result = profile.copy()
-
-        result["id"] = (
-            profile.get("id")
-            or profile.get("record_id")
-            or profile.get("source_url")
+    for docid, score in ranked_results:
+        profile = json.loads(
+            searcher.doc(docid).raw()
         )
 
-        result["score"] = float(score)
-        result["matched_fields"] = matched_fields
-        result["matched_terms"] = sorted(matched_terms)
+        email = profile.get("email") or ""
+        office = profile.get("office") or ""
+
+        contact = []
+
+        if email:
+            contact.append(f"Email: {email}")
+
+        if office:
+            contact.append(f"Office: {office}")
+
+        # Convert backend documents into frontend profiles.
+        result = {
+            "id": docid,
+            "name": profile.get("name") or "",
+            "position": profile.get("position") or "",
+            "source_url": profile.get("profile_url") or "",
+            "research_interests": (
+                profile.get("research_areas")
+                or profile.get("research")
+                or ""
+            ),
+            "research": profile.get("research") or "",
+            "contact": contact,
+            "email": email,
+            "office": office,
+            "publications": profile.get("publications") or "",
+            "courses": profile.get("courses") or "",
+            "score": float(score)
+        }
 
         results.append(result)
 
-    results.sort(
-        key=lambda profile: (
-            -profile["score"],
-            profile.get("name") or ""
-        )
-    )
-
-    return results[:top_k]
+    return results
 
 
 if __name__ == "__main__":
     query = input("Enter a search query: ")
+
     results = search_faculty(query)
 
     print(f"\nFound {len(results)} results.\n")
 
-    for rank, profile in enumerate(results, start=1):
-        print(f"{rank}. {profile['name']}")
-        print(f"Score: {profile['score']:.2f}")
-        print(f"Matched: {profile['matched_terms']}")
+    for rank_number, profile in enumerate(results, start=1):
+        print(f"{rank_number}. {profile['name']}")
+        print(f"Score: {profile['score']:.4f}")
+        print(profile["research_interests"])
         print()

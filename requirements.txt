@@ -1,3 +1,5 @@
+streamlit==1.68.0
+pandas==3.1.2
 pyserini
 ollama
 supabase

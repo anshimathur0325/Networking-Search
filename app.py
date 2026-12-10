@@ -4,9 +4,11 @@ from pathlib import Path
 
 import streamlit as st
 import pandas as pd
-
-from data_loader import load_profiles
-from search_adapter import search_faculty, SEARCH_MODEL
+from search_adapter import (
+    search_faculty,
+    get_profile_count,
+    SEARCH_MODEL
+)
 from evaluation import save_feedback, load_feedback
 
 
@@ -69,11 +71,9 @@ st.markdown("""
 # -----------------------------
 # Load data
 # -----------------------------
-
 @st.cache_data
-def get_profiles():
-    return load_profiles()
-
+def get_indexed_count():
+    return get_profile_count()
 
 @st.cache_data
 def get_evaluation_queries():
@@ -85,14 +85,13 @@ def get_evaluation_queries():
     with path.open("r", encoding="utf-8") as file:
         return json.load(file)
 
-
 try:
-    profiles = get_profiles()
-except Exception as error:
-    st.error(f"Unable to load faculty data: {error}")
-    st.stop()
+    profile_count = get_indexed_count()
+    backend_ready = True
 
-
+except Exception:
+    profile_count = None
+    backend_ready = False
 # -----------------------------
 # Session state
 # -----------------------------
@@ -235,6 +234,13 @@ def display_profile(profile, rank):
 
         with st.expander("More information"):
             display_section(
+            "Research details", profile.get("research")
+            )
+
+            display_section(
+                "Recent courses taught", profile.get("courses")
+            )
+            display_section(
                 "Education", profile.get("education")
             )
 
@@ -332,9 +338,15 @@ with header_left:
     st.caption("University of Illinois Urbana-Champaign")
 
 with header_right:
-    st.metric("Local faculty profiles", len(profiles))
+    st.metric(
+        "Indexed faculty profiles",
+        profile_count if backend_ready else "Unavailable"
+    )
 
-
+if not backend_ready:
+    st.caption(
+        "Retrieval backend is not initialized."
+    )
 search_tab, evaluation_tab, about_tab = st.tabs([
     "Search",
     "Evaluation",
@@ -374,8 +386,9 @@ with search_tab:
             st.form_submit_button(
                 "Search",
                 type="primary",
-                use_container_width=True,
-                on_click=run_search
+                width="stretch",
+                on_click=run_search,
+                disabled=not backend_ready
             )
 
     st.caption("Popular research areas")
@@ -393,9 +406,10 @@ with search_tab:
         with column:
             st.button(
                 topic,
-                use_container_width=True,
+                width="stretch",
                 on_click=suggested_search,
-                args=(topic,)
+                args=(topic,),
+                disabled=not backend_ready
             )
 
     st.divider()
@@ -506,11 +520,16 @@ with evaluation_tab:
 
     st.caption(f"Current search model: {SEARCH_MODEL}")
 
-    if SEARCH_MODEL.startswith("temporary"):
-        st.info(
-            "Development mode: this application is using "
-            "temporary keyword-based retrieval."
-        )
+    st.write(
+        "The search engine uses fielded BM25 to rank "
+        "faculty profiles. Longer queries can also use "
+        "Ollama query expansion and reciprocal rank fusion."
+    )
+
+    st.caption(
+        "Short queries or queries without available Ollama "
+        "expansion use fielded BM25."
+    )
 
     st.caption(
         "Interactive nDCG uses the retrieved profiles as "
@@ -743,13 +762,16 @@ with about_tab:
 
     st.markdown("""
     1. Faculty information is collected from publicly
-       available university webpages.
-    2. The information is organized into structured
-       faculty profiles.
-    3. A search engine matches queries against the
-       available profiles and ranks the results.
-    4. Users can provide relevance feedback to help
-       evaluate retrieval performance.
+    available university webpages and stored in Supabase.
+    2. Faculty profiles are cleaned and organized into
+    searchable documents.
+    3. Pyserini indexes the documents using Lucene.
+    4. Fielded BM25 ranks profiles, giving additional
+    weight to research information.
+    5. Longer queries can use Ollama query expansion
+    and reciprocal rank fusion.
+    6. Users provide relevance feedback to evaluate
+    retrieval performance.
     """)
 
     st.subheader("Project team")

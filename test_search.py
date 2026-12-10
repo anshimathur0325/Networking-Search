@@ -1,148 +1,174 @@
 
+import json
 import unittest
 
-from unittest.mock import patch
-from search_adapter import search_faculty, tokenize
+from unittest.mock import patch, MagicMock
+
+from search_adapter import (
+    search_faculty,
+    get_profile_count
+)
 
 
-class TestSearch(unittest.TestCase):
-
-    def test_cpp_tokenization(self):
-        self.assertEqual(
-            tokenize("C++"), {"c++"}
-        )
-
-    def test_csharp_tokenization(self):
-        self.assertEqual(
-            tokenize("C#"), {"c#"}
-        )
-
-    def test_dotnet_tokenization(self):
-        self.assertEqual(
-            tokenize(".NET"), {".net"}
-        )
-
-    def test_case_insensitive(self):
-        self.assertEqual(
-            tokenize("Machine Learning"),
-            tokenize("machine learning")
-        )
+class TestSearchAdapter(unittest.TestCase):
 
     def test_empty_query(self):
+        self.assertEqual(search_faculty(""), [])
+
+    def test_whitespace_query(self):
+        self.assertEqual(search_faculty("   "), [])
+
+    def test_invalid_limit(self):
         self.assertEqual(
-            search_faculty(""), []
+            search_faculty("robotics", top_k=0),
+            []
         )
 
-    def test_stop_words_only(self):
+    @patch("search_adapter.rank")
+    def test_no_results(self, mock_rank):
+        mock_rank.return_value = []
+
         self.assertEqual(
-            search_faculty("find a professor"), []
+            search_faculty("nonexistent"),
+            []
         )
 
-    def test_unmatched_query(self):
+    @patch("search_adapter.get_searcher")
+    def test_profile_count(self, mock_searcher):
+        mock_searcher.return_value.num_docs = 81
 
-        profiles = [{
+        self.assertEqual(get_profile_count(), 81)
+
+    @patch("search_adapter.get_searcher")
+    @patch("search_adapter.rank")
+    def test_profile_conversion(
+        self, mock_rank, mock_searcher
+    ):
+        mock_rank.return_value = [
+            ("faculty1", 2.5)
+        ]
+
+        profile = {
             "name": "Test Professor",
-            "research_interests": ["Robotics"]
-        }]
+            "position": "Professor",
+            "email": "test@example.com",
+            "office": "Room 100",
+            "profile_url": "https://example.com",
+            "research_areas": "Robotics",
+            "research": "Autonomous robotic systems",
+            "courses": "Introduction to Robotics",
+            "publications": "Robotics research paper"
+        }
 
-        with patch(
-            "search_adapter.get_profiles",
-            return_value=profiles
-        ):
-            self.assertEqual(
-                search_faculty("xyznonexistent"), []
-            )
+        document = MagicMock()
+        document.raw.return_value = json.dumps(profile)
 
-    def test_cpp_does_not_match_c(self):
+        mock_searcher.return_value.doc.return_value = document
 
-        profiles = [
-            {
-                "name": "Professor A",
-                "skills": ["C"]
-            },
-            {
-                "name": "Professor B",
-                "skills": ["C++"]
-            }
+        results = search_faculty("robotics")
+
+        self.assertEqual(len(results), 1)
+
+        result = results[0]
+
+        self.assertEqual(result["id"], "faculty1")
+        self.assertEqual(result["name"], "Test Professor")
+        self.assertEqual(result["score"], 2.5)
+        self.assertEqual(result["research_interests"], "Robotics")
+        self.assertEqual(result["source_url"], "https://example.com")
+        self.assertEqual(result["courses"], "Introduction to Robotics")
+
+        self.assertIn(
+            "Email: test@example.com",
+            result["contact"]
+        )
+
+        self.assertIn(
+            "Office: Room 100",
+            result["contact"]
+        )
+
+    @patch("search_adapter.get_searcher")
+    @patch("search_adapter.rank")
+    def test_ranking_order(
+        self, mock_rank, mock_searcher
+    ):
+        mock_rank.return_value = [
+            ("faculty2", 5.0),
+            ("faculty1", 3.0)
         ]
 
-        with patch(
-            "search_adapter.get_profiles",
-            return_value=profiles
-        ):
-            results = search_faculty("C++")
+        document = MagicMock()
+        document.raw.return_value = json.dumps({
+            "name": "Test Professor"
+        })
 
-            self.assertEqual(len(results), 1)
+        mock_searcher.return_value.doc.return_value = document
 
-            self.assertEqual(
-                results[0]["name"], "Professor B"
-            )
+        results = search_faculty("machine learning")
 
-    def test_ranking(self):
+        self.assertEqual(
+            [result["id"] for result in results],
+            ["faculty2", "faculty1"]
+        )
 
-        profiles = [
-            {
-                "name": "Professor A",
-                "publications": ["Machine learning"]
-            },
-            {
-                "name": "Professor B",
-                "research_interests": ["Machine learning"]
-            }
+    @patch("search_adapter.get_searcher")
+    @patch("search_adapter.rank")
+    def test_missing_optional_fields(
+        self, mock_rank, mock_searcher
+    ):
+        mock_rank.return_value = [
+            ("faculty1", 1.0)
         ]
 
-        with patch(
-            "search_adapter.get_profiles",
-            return_value=profiles
-        ):
-            results = search_faculty("machine learning")
+        document = MagicMock()
+        document.raw.return_value = json.dumps({
+            "name": "Test Professor"
+        })
 
-            self.assertEqual(
-                results[0]["name"], "Professor B"
-            )
+        mock_searcher.return_value.doc.return_value = document
 
-    def test_matched_fields(self):
+        result = search_faculty("robotics")[0]
 
-        profiles = [{
-            "name": "Professor A",
-            "research_interests": ["Robotics"]
-        }]
+        self.assertEqual(result["contact"], [])
+        self.assertEqual(result["source_url"], "")
+        self.assertEqual(result["research_interests"], "")
 
-        with patch(
-            "search_adapter.get_profiles",
-            return_value=profiles
-        ):
-            results = search_faculty("robotics")
-
-            self.assertIn(
-                "research interests",
-                results[0]["matched_fields"]
-            )
-
-            self.assertIn(
-                "robotics",
-                results[0]["matched_terms"]
-            )
-
-    def test_result_limit(self):
-
-        profiles = [
-            {
-                "name": f"Professor {i}",
-                "research_interests": ["Robotics"]
-            }
-            for i in range(15)
+    @patch("search_adapter.get_searcher")
+    @patch("search_adapter.rank")
+    def test_research_fallback(
+        self, mock_rank, mock_searcher
+    ):
+        mock_rank.return_value = [
+            ("faculty1", 1.0)
         ]
 
-        with patch(
-            "search_adapter.get_profiles",
-            return_value=profiles
-        ):
-            results = search_faculty(
-                "robotics", top_k=10
-            )
+        document = MagicMock()
+        document.raw.return_value = json.dumps({
+            "name": "Test Professor",
+            "research": "Distributed systems"
+        })
 
-            self.assertEqual(len(results), 10)
+        mock_searcher.return_value.doc.return_value = document
+
+        result = search_faculty("systems")[0]
+
+        self.assertEqual(
+            result["research_interests"],
+            "Distributed systems"
+        )
+
+    @patch("search_adapter.rank")
+    def test_limit_forwarded(self, mock_rank):
+        mock_rank.return_value = []
+
+        search_faculty("robotics", top_k=3)
+
+        mock_rank.assert_called_once_with(
+            "robotics",
+            method="hybrid",
+            top_k=3
+        )
 
 
 if __name__ == "__main__":
