@@ -1,2 +1,5 @@
-streamlit>=1.40
-pandas>=2.0
+pyserini
+ollama
+supabase
+python-dotenv
+numpy
