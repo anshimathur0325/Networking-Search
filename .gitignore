@@ -1,1 +1,17 @@
+# Python environment
+.venv/
+__pycache__/
+*.pyc
+
+# Credentials
 .env
+.streamlit/secrets.toml
+
+# Local feedback and generated files
+feedback.jsonl
+evaluation_results.csv
+relevance_ratings.csv
+
+# Temporary data repair files
+*.bak
+fix_data.py
